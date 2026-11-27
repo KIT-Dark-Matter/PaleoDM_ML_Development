@@ -81,7 +81,8 @@ def parse_vk4_file(Vk4File):
     '''
     a wrapper function for parsing a VK4 file and returning the data in a dictionary
         a specific step in this function is to calibrate the units of the x, y, and z axes
-        the calibration is done by multiplying the pixel values by the x_length_per_pixel, y_length_per_pixel, and z_length_per_digit values
+        the calibration is done by multiplying the pixel values by the 
+        x_length_per_pixel, y_length_per_pixel, and z_length_per_digit values
         which are recorded in the metadata of the VK4 file
 
     Parameters:
