@@ -1,0 +1,3 @@
+[submodule "Thesis_plotting_style"]
+	path = Thesis_plotting_style
+	url = https://github.com/KIT-Dark-Matter/Thesis_plotting_style.git
