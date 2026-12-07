@@ -259,7 +259,7 @@ def plot_height_data_old(img_array, img_width, img_height, calibration, colormap
 
 
 
-def plot_height_data(img_array, img_width, img_height, calibration,
+def plot_height_data_old(img_array, img_width, img_height, calibration,
                      colormap='viridis', scale='absolute',
                      vmin=None, vmax=None):
     '''
@@ -421,6 +421,153 @@ def plot_height_data(img_array, img_width, img_height, calibration,
 
 
 
+def plot_height_data(img_array, img_width, img_height, calibration,
+                     colormap='viridis', scale='absolute',
+                     vmin=None, vmax=None, ax=None):
+
+    assert scale in ['absolute', 'pixels'], \
+        'scale must be either "absolute" or "pixels"'
+
+    # Nur eine neue Figure erstellen, wenn keine Achse übergeben wurde
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(10, 10))
+    else:
+        fig = ax.figure
+
+    # Check image data
+    if img_array is None or img_array.size == 0:
+        raise ValueError(
+            "img_array is empty. Check the stitching process before plotting."
+        )
+
+    img_array = img_array.astype(float)
+
+    # Convert height data to nm if necessary
+    if np.nanmax(np.abs(img_array)) <= 1:
+        img_array = img_array * 1e3
+        cbar_label = 'Height (nm)'
+    else:
+        cbar_label = 'Height (µm)' if np.nanmax(np.abs(img_array)) < 1000 else 'Height (nm)'
+
+    # Set color scale limits
+    if vmin is None:
+        vmin = np.nanmin(img_array)
+
+    if vmax is None:
+        vmax = np.nanmax(img_array)
+
+    if vmin >= vmax:
+        raise ValueError("vmin must be smaller than vmax")
+
+    # Colormaps
+    cmap_enhanced = LinearSegmentedColormap.from_list(
+        "low_emphasis",
+        ["black", "darkred", "red", "orangered",
+         "darkorange", "orange", "lightgray", "yellow"]
+    )
+
+    cmap = LinearSegmentedColormap.from_list(
+        "low_emphasis",
+        ["red", "lightgray", "yellow"]
+    )
+
+    # Plot image
+    if scale == 'absolute':
+
+        width_um = img_width * calibration[0] / 1e6
+        height_um = img_height * calibration[1] / 1e6
+
+        if width_um >= 1000:
+            width_um = width_um / 1e3
+            height_um = height_um / 1e3
+            x_label = 'X (mm)'
+            y_label = 'Y (mm)'
+        else:
+            x_label = 'X (µm)'
+            y_label = 'Y (µm)'
+
+        im = ax.imshow(
+            img_array,
+            cmap=colormap,
+            extent=[0, width_um, 0, height_um],
+            vmin=vmin,
+            vmax=vmax
+        )
+
+        ax.tick_params(axis='both', labelsize=12)
+        ax.set_xlabel(x_label, fontsize=14)
+        ax.set_ylabel(y_label, fontsize=14)
+
+    else:
+
+        im = ax.imshow(
+            img_array,
+            cmap=cmap_enhanced,
+            vmin=vmin,
+            vmax=vmax
+        )
+
+        ax.tick_params(axis='both', labelsize=12)
+        ax.set_xlabel('X (pixels)', fontsize=14)
+        ax.set_ylabel('Y (pixels)', fontsize=14)
+
+    # Custom axes ticks
+    if scale == 'absolute':
+
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
+
+        x_ticks = list(ax.get_xticks())
+        y_ticks = list(ax.get_yticks())
+
+        x_margin = 0.10 * width_um
+        y_margin = 0.10 * height_um
+
+        x_ticks = [
+            t for t in x_ticks
+            if t > x_margin and (width_um - t) > x_margin
+        ]
+
+        y_ticks = [
+            t for t in y_ticks
+            if t > y_margin and (height_um - t) > y_margin
+        ]
+
+        ax.set_xticks([0] + x_ticks + [width_um])
+        ax.set_yticks([0] + y_ticks + [height_um])
+
+        ax.set_xlim(0, width_um)
+        ax.set_ylim(0, height_um)
+
+    # Colorbar belongs to the corresponding figure
+    cbar = fig.colorbar(
+        im,
+        ax=ax,
+        orientation='vertical',
+        shrink=0.6
+    )
+
+    cbar.locator = MaxNLocator(nbins=5)
+    cbar.update_ticks()
+
+    margin = 0.10 * (vmax - vmin)
+
+    ticks = [
+        t for t in cbar.get_ticks()
+        if (t - vmin) > margin
+        and (vmax - t) > margin
+    ]
+
+    cbar.set_ticks([vmin] + ticks + [vmax])
+
+    cbar.ax.tick_params(labelsize=10)
+    cbar.set_label(cbar_label, fontsize=12)
+
+    return ax
+
+
+
+
 
 def plot_vk4_height_old(Vk4File, data_type='original', scale='absolute'):
 
@@ -474,7 +621,7 @@ def plot_vk4_height_old(Vk4File, data_type='original', scale='absolute'):
 
 def plot_vk4_height(Vk4File, data_type='original',
                     scale='absolute',
-                    vmin=None, vmax=None):
+                    vmin=None, vmax=None, ax=None):
 
     if data_type == 'original':
         img_array = Vk4File['img_height_data']['data']
@@ -508,7 +655,8 @@ def plot_vk4_height(Vk4File, data_type='original',
         colormap='viridis',
         scale=scale,
         vmin=vmin,
-        vmax=vmax
+        vmax=vmax,
+        ax=ax
     )
 
 
