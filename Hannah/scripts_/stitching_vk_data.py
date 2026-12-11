@@ -16,8 +16,318 @@ from scripts_.feature_enhancement import feature_enhancement_proceedings, featur
 
 
 
-#def plot_stitched_height_image_from_vk(file_name, mode):
+
+
 def plot_stitched_height_image_from_vk(
+    file_name,
+    mode,
+    overlap_x_um=None,
+    overlap_y_um=None,
+    vmin=None,
+    vmax=None
+):
+    """
+    Plot stitched VK4/VK6 image consisting of multiple tiles.
+
+    Parameters
+    ----------
+    file_name : str or Path
+        Path or glob pattern for VK4/VK6 files.
+
+    mode : str
+        'orig', 'optical', 'tilt_corr' or 'feat_enhanced'
+
+    overlap_x_um : float, optional
+        Overlap between tiles in x direction in micrometers.
+
+    overlap_y_um : float, optional
+        Overlap between tiles in y direction in micrometers.
+
+    vmin : float, optional
+        Lower limit of the height color scale.
+
+    vmax : float, optional
+        Upper limit of the height color scale.
+
+    Returns
+    -------
+    ax : matplotlib axis
+        Axis object of the plotted image.
+    """
+
+    assert mode in [
+        'orig',
+        'optical',
+        'tilt_corr',
+        'feat_enhanced'
+    ], 'Invalid mode'
+
+    if mode == 'optical' and (vmin is not None or vmax is not None):
+        raise ValueError(
+            "vmin and vmax are only supported for height images, "
+            "not for optical images."
+        )
+
+    files = glob.glob(str(file_name))
+    files = [Path(f) for f in files]
+
+    if not files:
+        raise FileNotFoundError(
+            f"No VK4/VK6 files found: {file_name}"
+        )
+
+    tiles = {}
+    calibration = None
+
+    for f in files:
+        m = re.search(r"_Y(\d+)_X(\d+)", f.name)
+        if not m:
+            continue
+
+        y = int(m.group(1))
+        x = int(m.group(2))
+
+        if f.suffix.lower() == '.vk6':
+            data_vk6 = parse_vk6_file(f)
+            data_vk4 = parse_vk4_file(data_vk6['Vk4File'])
+
+        elif f.suffix.lower() == '.vk4':
+            with open(f, 'rb') as vk4_file:
+                data_vk4 = parse_vk4_file(vk4_file)
+
+        else:
+            raise ValueError(
+                f"Unsupported file format: {f.suffix}"
+            )
+
+        calibration_x = data_vk4[
+            'measurement_conditions'
+        ]['x_length_per_pixel']
+
+        calibration_y = data_vk4[
+            'measurement_conditions'
+        ]['y_length_per_pixel']
+
+        calibration = [
+            calibration_x,
+            calibration_y
+        ]
+
+        magnification = data_vk4[
+            'measurement_conditions'
+        ]['lens_magnification']
+
+        overlap_dict = {
+            100: (150, 120),
+            200: (80, 60),
+            500: (35, 25),
+            1500: (8, 5)
+        }
+
+        if overlap_x_um is None or overlap_y_um is None:
+            if magnification not in overlap_dict:
+                raise ValueError(
+                    f"Unsupported lens magnification: {magnification}"
+                )
+
+            default_x_um, default_y_um = overlap_dict[magnification]
+
+            if overlap_x_um is None:
+                overlap_x_um = default_x_um
+
+            if overlap_y_um is None:
+                overlap_y_um = default_y_um
+
+        # Calibration is given in nm/pixel.
+        # Convert nm/pixel to µm/pixel.
+        calibration_x_um = calibration_x / 1000
+        calibration_y_um = calibration_y / 1000
+
+        overlap_x_px = int(round(
+            overlap_x_um / calibration_x_um
+        ))
+
+        overlap_y_px = int(round(
+            overlap_y_um / calibration_y_um
+        ))
+
+        if mode == 'orig':
+            img = data_vk4['img_height_data']
+            h = img['height']
+            w = img['width']
+            data = img['data']
+            tile = np.asarray(data).reshape(h, w)
+
+        elif mode == 'optical':
+            img = data_vk4['img_light_data']
+            h = img['height']
+            w = img['width']
+            data = img['data']
+            tile = np.asarray(data).reshape(h, w)
+
+        elif mode == 'tilt_corr':
+            data_vk4_tilt_corr = baseplane_filter(
+                data_vk4,
+                100
+            )
+
+            img = data_vk4_tilt_corr['img_height_data']
+            h = img['height']
+            w = img['width']
+
+            data = np.asarray(
+                data_vk4_tilt_corr['baseplane_subtracted']
+            )
+
+            if data.size != h * w:
+                raise ValueError(
+                    f"Tile Y{y}_X{x}: baseplane_subtracted "
+                    f"contains {data.size} values, but expected "
+                    f"{h*w} ({h} x {w}). Check baseplane_filter()."
+                )
+
+            tile = data.reshape(h, w)
+
+        elif mode == 'feat_enhanced':
+            data_vk4_tilt_corr = baseplane_filter(
+                data_vk4,
+                100
+            )
+
+            data_vk4_feat_enhanced = feature_enhancement_1(
+                data_vk4_tilt_corr
+            )
+
+            img = data_vk4_feat_enhanced['img_height_data']
+            h = img['height']
+            w = img['width']
+
+            data = np.asarray(
+                data_vk4_feat_enhanced['feature_enhanced']
+            )
+
+            if data.size != h * w:
+                raise ValueError(
+                    f"Tile Y{y}_X{x}: feature_enhanced "
+                    f"contains {data.size} values, but expected "
+                    f"{h*w} ({h} x {w})."
+                )
+
+            tile = data.reshape(h, w)
+
+        if tile.size == 0:
+            raise ValueError(
+                f"Tile Y{y}_X{x} is empty before cropping."
+            )
+
+        if overlap_x_px < 0 or overlap_y_px < 0:
+            raise ValueError(
+                f"Negative overlap for tile Y{y}_X{x}"
+            )
+
+        if overlap_x_px >= w or overlap_y_px >= h:
+            raise ValueError(
+                f"Overlap too large for tile Y{y}_X{x}. "
+                f"Tile size=({h}, {w}), "
+                f"overlap=({overlap_y_px}, {overlap_x_px})"
+            )
+
+        # Crop overlap at bottom and right edges
+        tile = tile[
+            :h - overlap_y_px,
+            :w - overlap_x_px
+        ]
+
+        if tile.size == 0:
+            raise ValueError(
+                f"Tile Y{y}_X{x} became empty after cropping."
+            )
+
+        tiles[(y, x)] = tile
+
+    if not tiles:
+        raise ValueError(
+            f"No tiles found. Files processed: "
+            f"{[str(f) for f in files]}"
+        )
+
+    ys = [y for y, x in tiles]
+    xs = [x for y, x in tiles]
+
+    min_y = min(ys)
+    max_y = max(ys)
+    min_x = min(xs)
+    max_x = max(xs)
+
+    tile_h, tile_w = next(iter(tiles.values())).shape
+
+    for (y, x), tile in tiles.items():
+        if tile.shape != (tile_h, tile_w):
+            raise ValueError(
+                f"Tile Y{y}_X{x} has shape {tile.shape}, "
+                f"but expected {(tile_h, tile_w)}. "
+                f"Check calibration and overlap cropping."
+            )
+
+    big_h = (max_y - min_y + 1) * tile_h
+    big_w = (max_x - min_x + 1) * tile_w
+
+    big = np.full(
+        (big_h, big_w),
+        np.nan,
+        dtype=float
+    )
+
+    for (y, x), tile in tiles.items():
+        y0 = (y - min_y) * tile_h
+        x0 = (x - min_x) * tile_w
+
+        big[
+            y0:y0 + tile_h,
+            x0:x0 + tile_w
+        ] = tile
+
+    if big.size == 0:
+        raise ValueError("Stitched image is empty.")
+
+    if not np.any(np.isfinite(big)):
+        raise ValueError(
+            "Stitched image contains no finite values. "
+            "Check the tile data and stitching process."
+        )
+
+    height_px, width_px = big.shape
+
+    if mode == 'optical':
+        ax = plot_reflected_light(
+            big,
+            width_px,
+            height_px,
+            calibration=calibration,
+            colormap='gray',
+            scale='absolute'
+        )
+
+    else:
+        ax = plot_height_data(
+            big,
+            width_px,
+            height_px,
+            calibration=calibration,
+            scale='absolute',
+            vmin=vmin,
+            vmax=vmax
+        )
+
+    return ax
+
+
+
+
+
+
+#def plot_stitched_height_image_from_vk(file_name, mode):
+def plot_stitched_height_image_from_vk_old(
     file_name,
     mode,
     overlap_x_um=None,
