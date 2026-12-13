@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from matplotlib.colors import LinearSegmentedColormap
 
+from skimage import exposure
+
 from scripts_.load_vk_data import parse_vk6_file
 from scripts_.load_vk_data import parse_vk4_file, parse_vk4_file_stitched_tile
 from scripts_.plot_vk_data import plot_height_data, plot_reflected_light
