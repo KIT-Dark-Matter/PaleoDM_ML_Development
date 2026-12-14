@@ -16,6 +16,7 @@ from scripts_.feature_enhancement import feature_enhancement_1
 
 
 
+
 def load_vk_tile(file_path):
     file_path = Path(file_path)
 
@@ -486,7 +487,19 @@ def measure_label_and_regionprops_stitched(
     # 1. Stitch tilt-corrected and histogram-equalized tiles
     # --------------------------------------------------
 
-    image, calibration, _ = stitch_tiles(
+    # 1. Tilt-corrected image (original height values)
+    image_tiltcorr, calibration, _ = stitch_tiles(
+        file_pattern,
+        mode='tilt_corr',
+        overlap_x_um=overlap_x_um,
+        overlap_y_um=overlap_y_um,
+        X_range=X_range,
+        Y_range=Y_range,
+        hist_equalize=False
+    )
+
+    # 2. Histogram-equalized image for detection
+    image_equalized, _, _ = stitch_tiles(
         file_pattern,
         mode='tilt_corr',
         overlap_x_um=overlap_x_um,
@@ -510,7 +523,7 @@ def measure_label_and_regionprops_stitched(
     # --------------------------------------------------
 
     image_filtered = median(
-        image,
+        image_equalized,
         footprint=disk(median_radius)
     )
 
@@ -520,7 +533,7 @@ def measure_label_and_regionprops_stitched(
 
     valid_pixels = np.isfinite(image_filtered)
 
-    mask = np.zeros(image.shape, dtype=bool)
+    mask = np.zeros(image_equalized.shape, dtype=bool)
     mask[valid_pixels] = image_filtered[valid_pixels] < threshold
 
     # --------------------------------------------------
@@ -578,7 +591,7 @@ def measure_label_and_regionprops_stitched(
     # Plot image and numbered etch pits
     # --------------------------------------------------
 
-    height_px, width_px = image.shape
+    height_px, width_px = image_equalized.shape
 
     width_um = width_px * calibration_x_um
     height_um = height_px * calibration_y_um
@@ -587,7 +600,7 @@ def measure_label_and_regionprops_stitched(
 
     # Only flip the background image to match contour orientation
     ax.imshow(
-        np.flipud(image),
+        np.flipud(image_equalized),
         cmap='gray',
         origin='lower',
         extent=[
@@ -663,7 +676,8 @@ def measure_label_and_regionprops_stitched(
     print(f'Number of detected Etch Pits: {number_of_pits}')
     print(f'Pixel area: {pixel_area_um2:.6f} µm²')
 
-    return ax, filtered_mask, labels_filtered
+    print("Final labels shape:", labels_filtered.shape)
+    return ax, filtered_mask, labels_filtered, image_tiltcorr
 
 
 
