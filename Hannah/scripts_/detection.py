@@ -484,42 +484,79 @@ def measure_label_and_regionprops_stitched(
     """
 
     # --------------------------------------------------
-    # 1. Stitch tilt-corrected and histogram-equalized tiles
+    # 1. Load single VK6 file or stitch multiple tiles
     # --------------------------------------------------
 
-    # 1. Tilt-corrected image (original height values)
-    image_tiltcorr, calibration, _ = stitch_tiles(
-        file_pattern,
-        mode='tilt_corr',
-        overlap_x_um=overlap_x_um,
-        overlap_y_um=overlap_y_um,
-        X_range=X_range,
-        Y_range=Y_range,
-        hist_equalize=False
-    )
+    file_path = Path(file_pattern)
 
-    # 2. Histogram-equalized image for detection
-    image_equalized, _, _ = stitch_tiles(
-        file_pattern,
-        mode='tilt_corr',
-        overlap_x_um=overlap_x_um,
-        overlap_y_um=overlap_y_um,
-        X_range=X_range,
-        Y_range=Y_range,
-        hist_equalize=True
-    )
+    if file_path.is_file() and file_path.suffix.lower() == ".vk6":
+
+        print("Loading single VK6 file...")
+
+        vk6_data = parse_vk6_file(file_path)
+        vk4_data = parse_vk4_file(vk6_data['Vk4File'])
+
+        # Tilt correction
+        vk4_data = baseplane_filter(vk4_data, percentage=90)
+
+        # Original tilt-corrected height image in µm
+        image_tiltcorr = vk4_data['baseplane_subtracted']
+
+        # Calibration
+        conditions = vk4_data['measurement_conditions']
+
+        calibration_x_um = conditions['x_length_per_pixel'] * 1e-6
+        calibration_y_um = conditions['y_length_per_pixel'] * 1e-6
+
+        pixel_area_um2 = calibration_x_um * calibration_y_um
+
+        # Histogram equalization
+        valid_pixels = np.isfinite(image_tiltcorr)
+
+        image_equalized = np.full(
+            image_tiltcorr.shape,
+            np.nan,
+            dtype=float
+        )
+
+        image_equalized[valid_pixels] = exposure.equalize_hist(
+            image_tiltcorr[valid_pixels]
+        )
+
+    else:
+
+        print("Stitching tiles...")
+
+        # Tilt-corrected image (original height values)
+        image_tiltcorr, calibration, _ = stitch_tiles(
+            file_pattern,
+            mode='tilt_corr',
+            overlap_x_um=overlap_x_um,
+            overlap_y_um=overlap_y_um,
+            X_range=X_range,
+            Y_range=Y_range,
+            hist_equalize=False
+        )
+
+        # Histogram-equalized image for detection
+        image_equalized, _, _ = stitch_tiles(
+            file_pattern,
+            mode='tilt_corr',
+            overlap_x_um=overlap_x_um,
+            overlap_y_um=overlap_y_um,
+            X_range=X_range,
+            Y_range=Y_range,
+            hist_equalize=True
+        )
+
+        # Calibration
+        calibration_x_um = calibration[0] * 1e-6
+        calibration_y_um = calibration[1] * 1e-6
+
+        pixel_area_um2 = calibration_x_um * calibration_y_um
 
     # --------------------------------------------------
-    # 2. Calibration
-    # --------------------------------------------------
-
-    calibration_x_um = calibration[0] * 1e-6
-    calibration_y_um = calibration[1] * 1e-6
-
-    pixel_area_um2 = calibration_x_um * calibration_y_um
-
-    # --------------------------------------------------
-    # 3. Median filtering
+    # 2. Median filtering
     # --------------------------------------------------
 
     image_filtered = median(
