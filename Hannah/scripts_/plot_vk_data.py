@@ -569,56 +569,6 @@ def plot_height_data(img_array, img_width, img_height, calibration,
 
 
 
-def plot_vk4_height_old(Vk4File, data_type='original', scale='absolute'):
-
-    '''
-    function for plotting the height image of a VK4 file
-    the function uses the plot_height_data function to plot the image
-
-    Parameters:
-    Vk4File: dict, a dictionary containing the data of a VK4 file
-    data_type: str, the type of height data to plot, must be 'original', 'baseplane', 'baseplane_fit', 'baseplane_subtracted', 'gaussian_filtered' or 'feature_enhanced'
-    colormap: str, the colormap to use for the plot
-    scale: str, the scale of the plot, must be 'absolute' or 'pixels'
-
-    Returns:
-    ax: matplotlib axis object, the axis object of the plot
-    '''
-
-    if data_type == 'original':
-        img_array = Vk4File['img_height_data']['data']
-    elif data_type == 'baseplane':
-        img_array = Vk4File['baseplane']
-    elif data_type == 'baseplane_fit':
-        img_array = Vk4File['baseplane_fit']
-    elif data_type == 'baseplane_subtracted':
-        img_array = Vk4File['baseplane_subtracted']
-    elif data_type == 'gaussian_filtered':
-        img_array = Vk4File['gaussian_filtered']
-    elif data_type == 'feature_enhanced':
-        img_array = Vk4File['feature_enhanced']
-    else:
-        raise ValueError('data_type must be either "original", "baseplane", "baseplane_fit", "baseplane_subtracted", "gaussian_filtered" or "feature_enhanced"')
-    
-    img_width = Vk4File['img_height_data']['width']
-    img_height = Vk4File['img_height_data']['height']
-
-    calibration_x = Vk4File['measurement_conditions']['x_length_per_pixel']
-    calibration_y = Vk4File['measurement_conditions']['y_length_per_pixel']
-    calibration = [calibration_x, calibration_y]
-
-    img_array = img_array.reshape(img_height, img_width)
-
-    return plot_height_data(
-    img_array,
-    img_width,
-    img_height,
-    calibration,
-    colormap='viridis',
-    scale=scale
-    )
-    #return plot_height_data(img_array, img_width, img_height, calibration, scale)
-
 def plot_vk4_height(Vk4File, data_type='original',
                     scale='absolute',
                     vmin=None, vmax=None, ax=None):

@@ -19,6 +19,232 @@ from scripts_.feature_enhancement import feature_enhancement_proceedings, featur
 
 
 
+def measure_offset(
+    file1,
+    file2,
+    direction='x',
+    mode='orig',
+    vmin=None,
+    vmax=None
+):
+    """
+    Measure overlap between two neighboring VK4/VK6 tiles.
+
+    The overlap is calculated in micrometers (µm).
+
+    Parameters
+    ----------
+    file1, file2 : str or Path
+        Paths to neighboring VK4/VK6 files.
+
+    direction : str
+        'x' = horizontal neighbors
+        'y' = vertical neighbors
+
+    mode : str
+        'orig', 'tilt_corr' or 'feat_enhanced'
+
+    vmin, vmax : float, optional
+        Limits for the height color scale.
+
+    Returns
+    -------
+    overlap_um : float
+        Estimated overlap in micrometers.
+    """
+
+    def load_tile(file_name):
+
+        file_name = Path(file_name)
+
+        if file_name.suffix.lower() == '.vk6':
+            data_vk6 = parse_vk6_file(file_name)
+            data_vk4 = parse_vk4_file(data_vk6['Vk4File'])
+
+        elif file_name.suffix.lower() == '.vk4':
+            with open(file_name, 'rb') as f:
+                data_vk4 = parse_vk4_file(f)
+
+        else:
+            raise ValueError(
+                f"Unsupported file format: {file_name.suffix}"
+            )
+
+        if mode == 'orig':
+            img = data_vk4['img_height_data']
+            data = img['data']
+
+        elif mode == 'tilt_corr':
+            data_vk4_corr = baseplane_filter(data_vk4, 100)
+            img = data_vk4_corr['img_height_data']
+            data = data_vk4_corr['baseplane_subtracted']
+
+        elif mode == 'feat_enhanced':
+            data_vk4_corr = baseplane_filter(data_vk4, 100)
+            data_vk4_enhanced = feature_enhancement_1(
+                data_vk4_corr
+            )
+            img = data_vk4_enhanced['img_height_data']
+            data = data_vk4_enhanced['feature_enhanced']
+
+        else:
+            raise ValueError(
+                "mode must be 'orig', 'tilt_corr' "
+                "or 'feat_enhanced'"
+            )
+
+        h = img['height']
+        w = img['width']
+
+        tile = np.asarray(data, dtype=float)
+
+        if tile.size != h * w:
+            raise ValueError(
+                f"Expected {h*w} values, got {tile.size}"
+            )
+
+        tile = tile.reshape(h, w)
+
+        calibration = data_vk4['measurement_conditions']
+
+        calibration_x = calibration['x_length_per_pixel']
+        calibration_y = calibration['y_length_per_pixel']
+
+        return tile, calibration_x, calibration_y
+
+    # Load both tiles
+    tile1, cal_x1, cal_y1 = load_tile(file1)
+    tile2, cal_x2, cal_y2 = load_tile(file2)
+
+    # Check calibration consistency
+    if not np.isclose(cal_x1, cal_x2):
+        raise ValueError("X calibration differs between tiles.")
+
+    if not np.isclose(cal_y1, cal_y2):
+        raise ValueError("Y calibration differs between tiles.")
+
+    # Calibration is given in nm/pixel.
+    calibration_x_um = cal_x1 / 1000
+    calibration_y_um = cal_y1 / 1000
+
+    # Display tiles
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+
+    axes[0].imshow(
+        tile1,
+        cmap='viridis',
+        vmin=vmin,
+        vmax=vmax
+    )
+    axes[0].set_title(Path(file1).name)
+    axes[0].set_xlabel('X [pixels]')
+    axes[0].set_ylabel('Y [pixels]')
+
+    axes[1].imshow(
+        tile2,
+        cmap='viridis',
+        vmin=vmin,
+        vmax=vmax
+    )
+    axes[1].set_title(Path(file2).name)
+    axes[1].set_xlabel('X [pixels]')
+    axes[1].set_ylabel('Y [pixels]')
+
+    plt.tight_layout()
+    plt.show(block=False)
+    plt.pause(1)
+
+    print("Click the feature in Tile 1.")
+
+    point1 = fig.ginput(
+        1,
+        timeout=0,
+        show_clicks=True
+    )
+
+    if len(point1) == 0:
+        plt.close(fig)
+        raise RuntimeError("No click registered in Tile 1.")
+
+    print("Click the same feature in Tile 2.")
+
+    point2 = fig.ginput(
+        1,
+        timeout=0,
+        show_clicks=True
+    )
+
+    if len(point2) == 0:
+        plt.close(fig)
+        raise RuntimeError("No click registered in Tile 2.")
+
+    plt.close(fig)
+
+    x1, y1 = point1[0]
+    x2, y2 = point2[0]
+
+    if len(point1) != 1 or len(point2) != 1:
+        plt.close(fig)
+        raise RuntimeError(
+            "Two points were not selected. "
+            "Please click once in each tile."
+        )
+
+    x1, y1 = point1[0]
+    x2, y2 = point2[0]
+
+    
+    # Calculate overlap and Y-offset
+
+    if direction == 'x':
+
+        if tile1.shape[0] != tile2.shape[0]:
+            raise ValueError(
+                "Tile heights differ. Check the selected tiles."
+            )
+
+        overlap_px = tile1.shape[1] - x1 + x2
+        overlap_um = overlap_px * calibration_x_um
+
+        # Y-offset between horizontal neighboring tiles
+        offset_y_px = y2 - y1
+        offset_y_um = offset_y_px * calibration_y_um
+
+        print(f"Measured X-overlap: {overlap_px:.2f} pixels")
+        print(f"Measured X-overlap: {overlap_um:.3f} µm")
+        print(f"Y-offset: {offset_y_px:.2f} pixels")
+        print(f"Y-offset: {offset_y_um:.3f} µm")
+
+        return overlap_um, offset_y_um
+
+    elif direction == 'y':
+
+        if tile1.shape[1] != tile2.shape[1]:
+            raise ValueError(
+                "Tile widths differ. Check the selected tiles."
+            )
+
+        overlap_px = tile1.shape[0] - y1 + y2
+        overlap_um = overlap_px * calibration_y_um
+
+        # X-offset between vertical neighboring tiles
+        offset_x_px = x2 - x1
+        offset_x_um = offset_x_px * calibration_x_um
+
+        print(f"Measured Y-overlap: {overlap_px:.2f} pixels")
+        print(f"Measured Y-overlap: {overlap_um:.3f} µm")
+        print(f"X-offset: {offset_x_px:.2f} pixels")
+        print(f"X-offset: {offset_x_um:.3f} µm")
+
+        return overlap_um, offset_x_um
+
+    else:
+        raise ValueError("direction must be 'x' or 'y'")
+
+
+
+
+
 
 def measure_overlap(
     file1,

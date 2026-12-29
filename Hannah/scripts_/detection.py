@@ -671,7 +671,7 @@ def measure_label_and_regionprops_stitched(
                 x,
                 y,
                 color='red',
-                linewidth=0.8
+                linewidth=0.2
             )
 
         # Centroid position
